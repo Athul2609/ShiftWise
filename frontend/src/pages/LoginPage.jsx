@@ -8,6 +8,7 @@ export default function LoginPage() {
   const { user, login } = useAuth();
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [remember, setRemember] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -36,7 +37,7 @@ export default function LoginPage() {
   const submit = (event) => {
     event.preventDefault();
     if (!otpSent) return sendOtp();
-    return attempt(async () => login((await api("verify-otp/", { method: "POST", body: { email, otp } })).token));
+    return attempt(async () => login((await api("verify-otp/", { method: "POST", body: { email, otp, remember } })).token, remember));
   };
 
   return (
@@ -56,6 +57,12 @@ export default function LoginPage() {
               className="text-xl tracking-[0.4em]" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
             />
           </Field>
+        )}
+        {otpSent && (
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" aria-label="Keep me signed in" className="mt-1 w-4 h-4 accent-brand" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            <span>Keep me signed in<span className="block text-sm text-muted">For 30 days. Only on your own phone or computer.</span></span>
+          </label>
         )}
         {message && !error && <p className="text-sm text-muted">{message}</p>}
         {error && <p role="alert" className="text-sm text-red-800">{error}</p>}

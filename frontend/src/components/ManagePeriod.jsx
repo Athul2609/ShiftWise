@@ -44,6 +44,7 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
   const [dependents, setDependents] = useState([]); // while editing teams
   const [showHistory, setShowHistory] = useState(false);
   const [covering, setCovering] = useState(null); // { day, shift, team } being filled
+  const [focus, setFocus] = useState(null); // { date, shift, team } to point out in the roster
   const lastCheck = useRef(0);
 
   const show = useCallback((data) => {
@@ -51,6 +52,7 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
     setIssues(data.issues);
     setDraft(null);
     setTeams(null);
+    setFocus(null);
   }, []);
   const load = useCallback(() => run(async () => show(await api(`plans/${planId}/`))), [run, show, planId]);
   useEffect(() => { load(); }, [load]);
@@ -111,6 +113,13 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
         </Button>
       </span>
     );
+  };
+
+  // Go to where a problem is, ready to fix it
+  const goTo = ({ code, date, shift, team }) => {
+    if (!draft) setDraft(plan.roster);
+    setFocus({ date, shift, team });
+    if (code === "uncovered" || code === "only_dependents") setCovering({ day: date, shift, team });
   };
 
   const regenerate = async () => {
@@ -175,10 +184,10 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
                 {errors - uncovered > 0 && `${errors - uncovered} broken rule${errors - uncovered > 1 ? "s" : ""}. `}
                 {issues.length - errors > 0 && `${issues.length - errors} warning${issues.length - errors > 1 ? "s" : ""}.`}
               </summary>
-              <div className="mt-2 max-h-48 overflow-y-auto"><IssueList issues={issues} /></div>
+              <div className="mt-2 max-h-48 overflow-y-auto"><IssueList issues={issues} onPick={teams ? undefined : goTo} /></div>
             </details>
           )}
-          <RosterTable plan={plan} roster={draft || plan.roster} renderCell={draft && editCell} />
+          <RosterTable plan={plan} roster={draft || plan.roster} renderCell={draft && editCell} focus={focus} />
           {!draft && <ShiftBalance balance={plan.balance} />}
         </>
       )}

@@ -160,3 +160,4 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='shiftwise.johns@gmail
 
 # How long a sign-in lasts
 SESSION_HOURS = config('SESSION_HOURS', default=12, cast=int)
+REMEMBER_DAYS = config('REMEMBER_DAYS', default=30, cast=int)  # after "Keep me signed in"

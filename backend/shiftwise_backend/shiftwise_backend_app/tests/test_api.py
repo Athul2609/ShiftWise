@@ -2,6 +2,7 @@ import datetime
 import importlib
 from unittest.mock import patch
 
+import jwt
 from django.apps import apps
 from django.core import mail
 from django.core.cache import cache
@@ -113,9 +114,21 @@ class SignInTests(BaseTest):
         self.assertEqual(len(mail.outbox), 1)
 
 
+class SessionLengthTests(BaseTest):
+    def test_staying_signed_in_is_a_choice(self):
+        def days(**extra):
+            self.client.post('/api/send-otp/', {'email': self.a.email}, format='json')
+            code = OTP.objects.get(doctor=self.a).otp
+            token = self.client.post('/api/verify-otp/', {'email': self.a.email, 'otp': code, **extra}, format='json').data['token']
+            payload = jwt.decode(token, options={'verify_signature': False})
+            return (payload['exp'] - payload['iat']) / 86400
+        self.assertEqual(days(), 0.5)
+        self.assertEqual(days(remember=True), 30)
+
+
 class PermissionTests(BaseTest):
     def test_every_endpoint_needs_a_sign_in(self):
-        for url in ('doctors/', 'rules/', 'plans/', 'plans/1/', 'plans/1/history/', 'off-requests/', 'swaps/', 'notifications/'):
+        for url in ('doctors/', 'rules/', 'plans/', 'plans/1/', 'plans/1/history/', 'off-requests/', 'swaps/', 'swaps/options/', 'calendar/', 'notifications/'):
             self.assertEqual(self.client.get(f'/api/{url}').status_code, 401, url)
         for url in ('doctors/', 'plans/', 'plans/1/generate/', 'plans/1/publish/', 'off-requests/1/review/', 'swaps/1/approve/'):
             self.assertEqual(self.client.post(f'/api/{url}', {}, format='json').status_code, 401, url)
@@ -473,6 +486,36 @@ class SwapTests(BaseTest):
         self.assertEqual([i['code'] for i in data['issues']], ['blocked'])
         self.post(self.manager, f'swaps/{swap}/approve/', {'force': True})
 
+    def options(self, doctor, day, shift, expect=200):
+        return self.get(doctor, f'swaps/options/?plan={self.plan.pk}&date={day}&shift={shift}', expect)
+
+    def test_options_only_include_swaps_that_work(self):
+        a, b, c, d, e = (x.pk for x in self.doctors)
+        # B works the night before, and A can't take that night in return because they work that day
+        self.set_roster(self.plan, {5: ([a], [b]), 6: ([a], []), 9: ([b], [c])})
+        OffRequest.objects.create(doctor=self.doctors[3], date=6, month=6, year=2030, status='approved')
+        options = {o['doctor']: o for o in self.options(self.a, 6, 'day')['options']}
+        self.assertNotIn(d, options)  # approved time off
+        self.assertTrue(options[c]['can_cover'] and options[e]['can_cover'])
+        self.assertEqual(options[c]['returns'], [{'date': 9, 'shift': 'night'}])
+        self.assertFalse(options.get(b, {}).get('can_cover', False))
+        self.assertNotIn({'date': 5, 'shift': 'night'}, options.get(b, {}).get('returns', []))
+        # Everything offered is accepted
+        for option in options.values():
+            for back in option['returns']:
+                swap = self.post(self.a, 'swaps/', {
+                    'plan': self.plan.pk, 'requester_date': 6, 'requester_shift': 'day',
+                    'target': option['doctor'], 'target_date': back['date'], 'target_shift': back['shift'],
+                }, 201)['id']
+                self.post(self.a, f'swaps/{swap}/cancel/')
+
+    def test_options_are_only_for_your_own_shifts(self):
+        self.set_roster(self.plan, {5: ([self.a.pk], [])})
+        self.options(self.b, 5, 'day', 400)
+        self.options(self.a, 40, 'day', 400)
+        self.options(self.a, 5, 'evening', 400)
+        self.get(self.a, 'swaps/options/', 400)
+
     def test_invalid_swaps(self):
         self.ask(400, requester_date=4)  # not their shift
         self.ask(400, target=self.a.pk)
@@ -510,3 +553,64 @@ class MigrationTests(BaseTest):
         self.assertEqual(AlgoPlan.objects.get(pk=generated.pk).status, 'published')
         self.assertEqual(AlgoPlan.objects.get(pk=empty.pk).status, 'draft')
         self.assertEqual(OffRequest.objects.get().status, 'approved')
+
+
+class CalendarTests(BaseTest):
+    def feed(self, token):
+        return self.client.get(f'/api/calendar/{token}.ics', HTTP_ACCEPT='text/calendar')
+
+    def test_feed_has_only_your_published_shifts(self):
+        plan = self.make_plan(publish=True)
+        self.set_roster(plan, {3: ([self.a.pk], [self.b.pk]), 8: ([], [self.a.pk])})
+        draft = self.make_plan(16, 30)
+        self.set_roster(draft, {20: ([self.a.pk], [])})
+        self.assertIsNone(self.get(self.a, 'calendar/')['token'])
+        token = self.post(self.a, 'calendar/')['token']
+        response = self.feed(token)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response['Content-Type'].startswith('text/calendar'))
+        text = response.content.decode()
+        self.assertEqual(text.count('BEGIN:VEVENT'), 2)
+        self.assertIn('DTSTART;VALUE=DATE:20300603\r\nDTEND;VALUE=DATE:20300604\r\nSUMMARY:Day shift\r\n', text)
+        self.assertIn('SUMMARY:Night shift', text)
+        self.assertNotIn('Dr.', text)
+
+    def test_old_links_stop_working(self):
+        old = self.post(self.a, 'calendar/')['token']
+        new = self.post(self.a, 'calendar/')['token']
+        self.assertEqual((self.feed(old).status_code, self.feed(new).status_code), (404, 200))
+        Doctor.objects.filter(pk=self.a.pk).update(is_active=False)
+        self.assertEqual(self.feed(new).status_code, 404)
+        Doctor.objects.filter(pk=self.a.pk).update(is_active=True)
+        self.assertEqual(self.as_(self.a).delete('/api/calendar/').status_code, 200)
+        self.assertEqual((self.feed(new).status_code, self.feed('None').status_code), (404, 404))
+
+    def test_link_is_not_shown_to_admins(self):
+        token = self.post(self.a, 'calendar/')['token']
+        self.assertNotIn(token, str(self.get(self.admin, 'doctors/')))
+
+
+class TimeOffEffectsTests(BaseTest):
+    def effects(self, doctor, day):
+        request = OffRequest.objects.create(doctor=doctor, date=day, month=6, year=2030)
+        rows = self.get(self.manager, 'off-requests/?everyone=true')
+        return next(r['effects'] for r in rows if r['id'] == request.pk)
+
+    def test_effects_on_the_team(self):
+        plan = self.make_plan()
+        a, b, c = (d.pk for d in self.doctors[:3])
+        self.set_roster(plan, {3: ([a], [b, c])})
+        OffRequest.objects.create(doctor=self.doctors[3], date=3, month=6, year=2030, status='approved')
+        alone = self.effects(self.a, 3)
+        self.assertEqual([e['severity'] for e in alone], ['error', 'info'])
+        self.assertIn('Dr. D', alone[1]['message'])
+        shared = self.effects(self.b, 3)
+        self.assertEqual(shared[0]['severity'], 'warning')
+        self.assertIn('Dr. C', shared[0]['message'])
+        self.assertEqual([e['severity'] for e in self.effects(self.a, 9)], ['info'])
+
+    def test_no_roster_yet(self):
+        self.assertEqual(self.effects(self.a, 9), [])  # no teams at all
+        self.make_plan()
+        self.assertEqual(len(self.effects(self.a, 20)), 1)  # uses the latest teams
+        self.assertEqual(self.get(self.a, 'off-requests/')[0]['effects'], [])

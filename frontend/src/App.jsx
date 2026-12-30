@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Cookies from "js-cookie";
+import { jwtDecode } from "jwt-decode";
 import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
 
 import { setSignedOutHandler, TOKEN_COOKIE } from "./api";
@@ -16,8 +17,10 @@ import SwapsPage from "./pages/SwapsPage";
 const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(readUser);
 
-  const login = useCallback((token) => {
-    Cookies.set(TOKEN_COOKIE, token, { sameSite: "strict", secure: window.location.protocol === "https:" });
+  const login = useCallback((token, remember) => {
+    // Without an expiry the cookie goes when the browser closes
+    const expires = remember ? new Date(jwtDecode(token).exp * 1000) : undefined;
+    Cookies.set(TOKEN_COOKIE, token, { expires, sameSite: "strict", secure: window.location.protocol === "https:" });
     setUser(readUser());
   }, []);
   const logout = useCallback(() => {

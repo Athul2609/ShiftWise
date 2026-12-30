@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { dayName, isToday, isWeekend, SHIFTS, shiftLabel, teamIds } from "../utils/utils";
 
 const Name = ({ children, mine }) => (
@@ -21,7 +21,16 @@ const DayLabel = ({ plan, day }) => (
 
 // A roster with a column per team and shift. `renderCell` replaces the names, for editing.
 // On phones each day is a block instead, so night shifts are not hidden off to the side.
-export default function RosterTable({ plan, roster, highlight, renderCell }) {
+// `focus` ({ date, shift, team }) scrolls to a cell and outlines it, or the whole day without a shift.
+export default function RosterTable({ plan, roster, highlight, renderCell, focus }) {
+  const container = useRef(null);
+  useEffect(() => {
+    if (focus) container.current.querySelector("[data-focused]")?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [focus]);
+  const focused = (day, shift, team) => {
+    const isFocused = focus?.date === day && (focus.shift ? focus.shift === shift && focus.team === team : !shift);
+    return isFocused ? { "data-focused": true } : {};
+  };
   const teams = teamIds(plan.teams);
   const isPhone = useSyncExternalStore(watchPhone, () => phone.matches);
   const workingOn = (row, shift, teamId) => plan.teams.filter((m) => m.team_id === teamId && row[shift].includes(m.doctor));
@@ -40,16 +49,16 @@ export default function RosterTable({ plan, roster, highlight, renderCell }) {
 
   if (isPhone) {
     return (
-      <ul className="rounded-lg border border-line divide-y divide-line">
+      <ul ref={container} className="rounded-lg border border-line divide-y divide-line">
         {roster.map((row) => (
-          <li key={row.date} className={`p-3 ${isWeekend(plan, row.date) ? "bg-page" : ""}`}>
+          <li key={row.date} {...focused(row.date)} className={`p-3 ${isWeekend(plan, row.date) ? "bg-page" : ""}`}>
             <p><DayLabel plan={plan} day={row.date} /></p>
             {SHIFTS.map((shift) => (
               <div key={shift} className="mt-2 flex gap-2">
                 <span className="w-10 shrink-0 py-0.5 text-sm text-muted">{shiftLabel[shift]}</span>
                 <div className="min-w-0 flex-1 space-y-1">
                   {teams.map((teamId) => (
-                    <div key={teamId} className={`flex rounded-md ${workingOn(row, shift, teamId).length ? "" : "bg-red-50"}`}>
+                    <div key={teamId} {...focused(row.date, shift, teamId)} className={`flex rounded-md ${workingOn(row, shift, teamId).length ? "" : "bg-red-50"}`}>
                       {teams.length > 1 && <span className="w-14 shrink-0 py-1 text-xs text-muted break-words">{teamId}</span>}
                       <div className="min-w-0">{cell(row, shift, teamId)}</div>
                     </div>
@@ -66,7 +75,7 @@ export default function RosterTable({ plan, roster, highlight, renderCell }) {
   const nightEdge = (index) => (index === 0 ? "border-l border-line" : "");
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
+    <div ref={container} className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full text-left">
         <thead className="bg-page text-sm text-muted">
           <tr>
@@ -85,12 +94,12 @@ export default function RosterTable({ plan, roster, highlight, renderCell }) {
           {roster.map((row) => {
             const tint = isWeekend(plan, row.date) ? "bg-page" : "bg-white";
             return (
-              <tr key={row.date} className={tint}>
+              <tr key={row.date} {...focused(row.date)} className={tint}>
                 <th scope="row" className={`px-3 py-2 font-normal whitespace-nowrap sticky left-0 ${tint}`}>
                   <DayLabel plan={plan} day={row.date} />
                 </th>
                 {SHIFTS.flatMap((shift) => teams.map((teamId, i) => (
-                  <td key={shift + teamId} className={`px-2 py-2 ${nightEdge(i)} ${workingOn(row, shift, teamId).length ? "" : "bg-red-50"}`}>
+                  <td key={shift + teamId} {...focused(row.date, shift, teamId)} className={`px-2 py-2 ${nightEdge(i)} ${workingOn(row, shift, teamId).length ? "" : "bg-red-50"}`}>
                     {cell(row, shift, teamId)}
                   </td>
                 )))}

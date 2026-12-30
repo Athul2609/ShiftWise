@@ -25,3 +25,8 @@
     from { opacity: 0; }
   }
 }
+
+[data-focused] {
+  outline: 2px solid theme("colors.brand.DEFAULT");
+  outline-offset: -2px;
+}

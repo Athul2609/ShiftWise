@@ -107,13 +107,22 @@ export const Modal = ({ title, children, actions, onClose }) => {
   );
 };
 
-export const IssueList = ({ issues }) => (
+const ISSUE_STYLES = { error: ["text-red-800", "✕"], warning: ["text-amber-800", "⚠"], info: ["text-muted", ""] };
+
+// With `onPick`, issues about a certain day can be clicked
+export const IssueList = ({ issues, onPick }) => (
   <ul className="space-y-1 text-sm">
-    {issues.map((issue, index) => (
-      <li key={index} className={issue.severity === "error" ? "text-red-800" : "text-amber-800"}>
-        {issue.severity === "error" ? "✕" : "⚠"} {issue.message}
-      </li>
-    ))}
+    {issues.map((issue, index) => {
+      const [colour, icon] = ISSUE_STYLES[issue.severity];
+      const text = `${icon} ${issue.message}`.trim();
+      return (
+        <li key={index} className={colour}>
+          {onPick && issue.date
+            ? <button type="button" className={`text-left underline decoration-dotted underline-offset-2 hover:decoration-solid rounded ${focusRing}`} onClick={() => onPick(issue)}>{text}</button>
+            : text}
+        </li>
+      );
+    })}
   </ul>
 );
 

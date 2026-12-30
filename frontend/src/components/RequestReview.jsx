@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useFeedback } from "../feedback";
 import { months } from "../utils/utils";
-import { Button, Empty, Section, Status } from "./ui";
+import { Button, Empty, IssueList, Section, Status } from "./ui";
 
 export default function RequestReview({ onChange, onCount }) {
   const { run, confirm } = useFeedback();
@@ -30,6 +30,7 @@ export default function RequestReview({ onChange, onCount }) {
       <div>
         <p><b className="font-semibold">{r.doctor_name}</b>, {r.date} {months[r.month - 1]} {r.year}</p>
         <p className="text-sm text-muted first-letter:uppercase">{r.type}{r.reason && `, ${r.reason}`}</p>
+        {r.effects.length > 0 && <div className="mt-1"><IssueList issues={r.effects} /></div>}
       </div>
       <div className="ml-auto flex items-center gap-2">
         {r.status !== "pending" && <Status value={r.status} />}

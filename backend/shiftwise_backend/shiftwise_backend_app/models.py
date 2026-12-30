@@ -19,6 +19,8 @@ class Doctor(models.Model):
     name = models.CharField(max_length=100)
     email = models.EmailField(unique=True)
     is_active = models.BooleanField(default=True)
+    # The secret in the address of their calendar feed. Empty until they turn it on.
+    calendar_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
 
     # Streaks a doctor arrives with. Only used until they appear on a generated roster.
     no_of_consecutive_working_days = models.IntegerField(default=0)

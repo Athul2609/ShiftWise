@@ -27,7 +27,11 @@ urlpatterns = [
     path('off-requests/on/<int:year>/<int:month>/<int:day>/', views.OffRequestsOnDateView.as_view()),
 
     path('swaps/', views.SwapListView.as_view()),
+    path('swaps/options/', views.SwapOptionsView.as_view()),
     re_path(r'^swaps/(?P<swap_id>\d+)/(?P<action>accept|decline|cancel|approve|reject)/$', views.SwapActionView.as_view()),
+
+    path('calendar/', views.CalendarLinkView.as_view()),
+    path('calendar/<str:token>.ics', views.calendar_feed),
 
     path('notifications/', views.NotificationListView.as_view()),
 ]

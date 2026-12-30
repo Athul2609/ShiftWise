@@ -5,8 +5,10 @@ import secrets
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.views.decorators.http import require_safe
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -93,7 +95,7 @@ class VerifyOTPView(APIView):
                 otp.save()
                 return invalid
             OTP.objects.filter(doctor=doctor).delete()  # codes work once
-        return Response({'token': generate_jwt(doctor)})
+        return Response({'token': generate_jwt(doctor, remember=request.data.get('remember') is True)})
 
 
 # Doctors and rules
@@ -341,10 +343,13 @@ class OffRequestListView(APIView):
                 raise PermissionDenied()
             today = timezone.localdate()
             requests = [r for r in requests if (r.year, r.month, r.date) >= (today.year, today.month, today.day)]
+            effects = services.time_off_effects([r for r in requests if r.status == OffRequest.PENDING])
         else:
             requests = requests.filter(doctor=request.user)
+            effects = {}
         requests = sorted(requests, key=lambda r: (r.year, r.month, r.date))
-        return Response(OffRequestSerializer(requests, many=True).data)
+        data = OffRequestSerializer(requests, many=True).data
+        return Response([{**row, 'effects': effects.get(row['id'], [])} for row in data])
 
     @transaction.atomic
     def post(self, request):
@@ -455,6 +460,20 @@ class SwapListView(APIView):
         return Response(ShiftSwapSerializer(swap).data, status=status.HTTP_201_CREATED)
 
 
+class SwapOptionsView(APIView):
+    """Who could take one of your shifts, for ?plan=&date=&shift=."""
+
+    def get(self, request):
+        try:
+            plan_id, day = int(request.query_params.get('plan')), int(request.query_params.get('date'))
+        except (TypeError, ValueError):
+            raise ValidationError({'detail': 'Choose a shift to swap.'})
+        plan = get_object_or_404(AlgoPlan, pk=plan_id, status=AlgoPlan.PUBLISHED)
+        shift = request.query_params.get('shift')
+        check_swap_is_open(ShiftSwap(plan=plan, requester=request.user, requester_date=day, requester_shift=shift))
+        return Response({'options': services.find_swaps(plan, request.user, day, shift, timezone.localdate())})
+
+
 def describe_swap(swap):
     text = f'take their {swap.requester_shift} shift on {swap.requester_date}/{swap.plan.month}'
     if swap.target_date:
@@ -524,6 +543,35 @@ class SwapActionView(APIView):
         elif action == 'reject':
             notify([swap.requester, swap.target], f'The swap between {swap.requester.name} and {swap.target.name} was rejected.')
         return Response(ShiftSwapSerializer(swap).data)
+
+
+# Calendar
+
+class CalendarLinkView(APIView):
+    """Your private calendar feed. POST makes a new address, which stops the old one working."""
+
+    def get(self, request):
+        return Response({'token': request.user.calendar_token})
+
+    def post(self, request):
+        return self.save(request.user, secrets.token_urlsafe(32))
+
+    def delete(self, request):
+        return self.save(request.user, None)
+
+    def save(self, doctor, token):
+        doctor.calendar_token = token
+        doctor.save(update_fields=['calendar_token'])
+        return Response({'token': token})
+
+
+@require_safe
+def calendar_feed(request, token):
+    """Read by calendar apps, which can't sign in: the secret in the address is the only check."""
+    doctor = get_object_or_404(Doctor, calendar_token=token, is_active=True)
+    response = HttpResponse(services.calendar_for(doctor, timezone.localdate()), content_type='text/calendar; charset=utf-8')
+    response['Cache-Control'] = 'private, no-cache'
+    return response
 
 
 # Notifications

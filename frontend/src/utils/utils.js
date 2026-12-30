@@ -43,12 +43,14 @@ export const dependentLabel = (dependents, doctor, period) => {
 export const SHIFTS = ["day", "night"];
 export const shiftLabel = { day: "Day", night: "Night" };
 
+export const swapShiftLabel = (plan, day, shift) => `${dayName(plan, day)} ${day} ${months[plan.month - 1]}, ${shiftLabel[shift].toLowerCase()}`;
+
 // Shifts a doctor still has to work in a plan, soonest first
 export const upcomingShifts = (plan, doctorId) =>
   plan.roster.filter((row) => daysAway(plan, row.date) >= 0).flatMap((row) =>
     SHIFTS.filter((shift) => row[shift].includes(doctorId)).map((shift) => ({
       plan, day: row.date, shift, key: `${plan.roster_id}-${row.date}-${shift}`,
-      label: `${dayName(plan, row.date)} ${row.date} ${months[plan.month - 1]}, ${shiftLabel[shift].toLowerCase()}`,
+      label: swapShiftLabel(plan, row.date, shift),
     })));
 
 // What the server expects for { teamName: [doctorId] }, leaving out dependents who are on no team

@@ -1,6 +1,7 @@
 """Roster operations. Shift and leave history is always calculated from saved rosters."""
 import datetime
 
+from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
 
 from algorithm.rules import SHIFTS, DoctorInput, Period, check_roster, is_dependent
@@ -302,6 +303,108 @@ def approve_swap(swap, roster, actor, force):
     save_roster(swap.plan, roster, actor, f'Swap between {swap.requester.name} and {swap.target.name}')
 
 
+def find_swaps(plan, requester, day, shift, today):
+    """
+    Teammates who could take the requester's shift without breaking a rule, and
+    which of their shifts the requester could take in return.
+    """
+    roster, doctors = read_roster(plan), doctor_inputs(plan)
+    period, rules = period_of(plan), SchedulingRules.load().as_rules()
+    team = {d.id: d.team for d in doctors}
+    if requester.pk not in roster.get(day, {}).get(shift, []):
+        raise ValidationError({'detail': 'You are not on that shift.'})
+    known_errors = _error_keys(check_roster(roster, doctors, period, rules))
+
+    def works(*moves):
+        """Whether these (day, shift, leaving, joining) moves fit together and break nothing new."""
+        changed = {d: {s: list(ids) for s, ids in shifts.items()} for d, shifts in roster.items()}
+        for on, which, leaving, joining in moves:
+            ids = changed[on][which]
+            if joining in ids:
+                return False
+            ids[ids.index(leaving)] = joining
+        return not _error_keys(check_roster(changed, doctors, period, rules)) - known_errors
+
+    options = []
+    for colleague in doctors:
+        if colleague.id == requester.pk or colleague.team != team[requester.pk]:
+            continue
+        give = (day, shift, requester.pk, colleague.id)
+        returns = [
+            {'date': other_day, 'shift': other_shift}
+            for other_day, shifts in sorted(roster.items()) if plan.date(other_day) >= today
+            for other_shift in SHIFTS
+            if colleague.id in shifts[other_shift] and (other_day, other_shift) != (day, shift)
+            and works(give, (other_day, other_shift, colleague.id, requester.pk))
+        ]
+        can_cover = works(give)
+        if can_cover or returns:
+            options.append({'doctor': colleague.id, 'name': colleague.name, 'can_cover': can_cover, 'returns': returns})
+    return sorted(options, key=lambda option: option['name'])
+
+
+def time_off_effects(requests):
+    """
+    What approving each request would mean for the team that day, as
+    {request id: [{severity, message}]}. Severity is error, warning or info.
+    """
+    plans = list(AlgoPlan.objects.all())
+    details = {}
+
+    def plan_info(plan):
+        if plan.pk not in details:
+            members = Team.objects.filter(roster_id=plan).select_related('doctor')
+            dependents = Dependents.objects.filter(roster_id=plan)
+            details[plan.pk] = (
+                {m.doctor_id: (m.team_id, m.doctor.name) for m in members}, read_roster(plan),
+                {d.doctor_id: (d.dep_start, d.dep_end) for d in dependents},
+            )
+        return details[plan.pk]
+
+    effects = {}
+    for request in requests:
+        covering = next((
+            p for p in plans
+            if (p.year, p.month) == (request.year, request.month) and p.start_date <= request.date <= p.end_date
+        ), None)
+        plan = covering or (plans[-1] if plans else None)  # the latest teams, if that period doesn't exist yet
+        members, roster, dependents = plan_info(plan) if plan else ({}, {}, {})
+        if request.doctor_id not in members:
+            effects[request.pk] = []
+            continue
+        team = members[request.doctor_id][0]
+        teammates = {pk: name for pk, (team_id, name) in members.items() if team_id == team and pk != request.doctor_id}
+
+        found = []
+        shifts = roster.get(request.date, {}) if covering else {}
+        for shift in SHIFTS:
+            ids = shifts.get(shift, [])
+            if request.doctor_id not in ids:
+                continue
+            left = [pk for pk in teammates if pk in ids]
+            independent = [
+                pk for pk in left if not (pk in dependents and dependents[pk][0] <= request.date <= dependents[pk][1])
+            ]
+            if not left:
+                found.append({'severity': 'error', 'message': f'They are the only one from {team} on the {shift} shift that day.'})
+            elif not independent:
+                found.append({'severity': 'warning', 'message': f'Only dependent doctors from {team} would be left on the {shift} shift that day.'})
+            else:
+                names = ', '.join(teammates[pk] for pk in left)
+                found.append({'severity': 'warning', 'message': f'They are on the {shift} shift that day, with {names}.'})
+
+        others = OffRequest.objects.filter(
+            year=request.year, month=request.month, date=request.date, doctor_id__in=teammates,
+        ).exclude(status=OffRequest.REJECTED).order_by('doctor__name')
+        if others:
+            names = ', '.join(teammates[o.doctor_id] + ('' if o.status == OffRequest.APPROVED else ' (not approved yet)') for o in others)
+            found.append({'severity': 'info', 'message': f'Also off from {team}: {names}.'})
+        else:
+            found.append({'severity': 'info', 'message': f'Nobody else from {team} has asked for that day.'})
+        effects[request.pk] = found
+    return effects
+
+
 def find_cover(plan, roster, day, shift, team):
     """
     Everyone on the team who isn't already on the shift, best choice first, with
@@ -351,3 +454,28 @@ def shift_balance(plan, roster):
         }
         for d in doctor_inputs(plan)
     ]
+
+
+def calendar_for(doctor, today):
+    """
+    A doctor's published shifts from the last two months onwards, as an iCalendar
+    file. Shifts are all-day events, since the app doesn't know their hours.
+    """
+    stamp = timezone.now().astimezone(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    lines = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ShiftWise//Shifts//EN', 'METHOD:PUBLISH',
+        'X-WR-CALNAME:ShiftWise shifts', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H',
+    ]
+    since = today - datetime.timedelta(days=60)
+    for row in Roster.objects.filter(roster_id__status=AlgoPlan.PUBLISHED).select_related('roster_id').order_by('id'):
+        date = row.roster_id.date(row.date)
+        if date < since:
+            continue
+        for shift, ids in (('day', row.day_shift_doctors), ('night', row.night_shift_doctors)):
+            if doctor.pk in ids:
+                lines += [
+                    'BEGIN:VEVENT', f'UID:{date:%Y%m%d}-{shift}-{doctor.pk}@shiftwise', f'DTSTAMP:{stamp}',
+                    f'DTSTART;VALUE=DATE:{date:%Y%m%d}', f'DTEND;VALUE=DATE:{date + datetime.timedelta(days=1):%Y%m%d}',
+                    f'SUMMARY:{shift.capitalize()} shift', 'TRANSP:TRANSPARENT', 'END:VEVENT',
+                ]
+    return '\r\n'.join([*lines, 'END:VCALENDAR', ''])
