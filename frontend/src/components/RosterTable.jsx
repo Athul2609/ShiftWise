@@ -1,8 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { ShiftMark } from "./icons";
 import { dayName, isToday, isWeekend, SHIFTS, shiftLabel, teamIds } from "../utils/utils";
 
-const Name = ({ children, mine }) => (
-  <span className={`inline-block px-2 py-0.5 rounded-md whitespace-nowrap ${mine ? "bg-brand text-white font-medium" : ""}`}>{children}</span>
+const MINE = { day: "bg-day text-day-ink font-bold", night: "bg-night text-white font-bold" };
+
+const Name = ({ children, mine, shift }) => (
+  <span className={`inline-block px-2 py-0.5 rounded-md whitespace-nowrap ${mine ? MINE[shift] : ""}`}>{children}</span>
 );
 
 const phone = window.matchMedia("(max-width: 639px)");
@@ -13,9 +16,9 @@ const watchPhone = (onChange) => {
 
 const DayLabel = ({ plan, day }) => (
   <>
-    <span className="font-semibold inline-block w-6">{day}</span>
+    <span className="font-bold tabular-nums inline-block w-8">{day}</span>
     <span className="text-muted">{dayName(plan, day)}</span>
-    {isToday(plan, day) && <span className="ml-2 px-2 py-0.5 rounded-full bg-brand-soft text-brand-dark text-xs font-medium">Today</span>}
+    {isToday(plan, day) && <span className="ml-2 px-2 py-0.5 rounded-full bg-brand text-white text-xs font-bold">Today</span>}
   </>
 );
 
@@ -39,10 +42,10 @@ export default function RosterTable({ plan, roster, highlight, renderCell, focus
     const working = workingOn(row, shift, teamId);
     return (
       <>
-        {working.length === 0 && <span className="px-2 text-red-800 text-sm font-semibold">Uncovered </span>}
+        {working.length === 0 && <span className="px-2 text-bad-ink text-sm font-semibold">Uncovered </span>}
         {renderCell
           ? renderCell({ day: row.date, shift, teamId, working })
-          : working.map((m) => <Name key={m.doctor} mine={m.doctor === highlight}>{m.name}</Name>)}
+          : working.map((m) => <Name key={m.doctor} shift={shift} mine={m.doctor === highlight}>{m.name}</Name>)}
       </>
     );
   };
@@ -55,10 +58,10 @@ export default function RosterTable({ plan, roster, highlight, renderCell, focus
             <p><DayLabel plan={plan} day={row.date} /></p>
             {SHIFTS.map((shift) => (
               <div key={shift} className="mt-2 flex gap-2">
-                <span className="w-10 shrink-0 py-0.5 text-sm text-muted">{shiftLabel[shift]}</span>
+                <span className="w-[4.25rem] shrink-0 py-0.5 text-sm font-medium flex items-start gap-1.5"><ShiftMark shift={shift} />{shiftLabel[shift]}</span>
                 <div className="min-w-0 flex-1 space-y-1">
                   {teams.map((teamId) => (
-                    <div key={teamId} {...focused(row.date, shift, teamId)} className={`flex rounded-md ${workingOn(row, shift, teamId).length ? "" : "bg-red-50"}`}>
+                    <div key={teamId} {...focused(row.date, shift, teamId)} className={`flex rounded-md ${workingOn(row, shift, teamId).length ? "" : "bg-bad-soft"}`}>
                       {teams.length > 1 && <span className="w-14 shrink-0 py-1 text-xs text-muted break-words">{teamId}</span>}
                       <div className="min-w-0">{cell(row, shift, teamId)}</div>
                     </div>
@@ -81,7 +84,9 @@ export default function RosterTable({ plan, roster, highlight, renderCell, focus
           <tr>
             <th rowSpan={teams.length > 1 ? 2 : 1} className="px-3 py-2 font-medium sticky left-0 bg-page">Date</th>
             {SHIFTS.map((shift) => (
-              <th key={shift} colSpan={teams.length} className="px-3 py-2 font-medium border-l border-line">{shiftLabel[shift]} shift</th>
+              <th key={shift} colSpan={teams.length} className={`px-3 py-2 font-bold text-ink border-l border-line ${shift === "day" ? "bg-day-soft" : "bg-night-soft"}`}>
+                <span className="flex items-center gap-2"><ShiftMark shift={shift} />{shiftLabel[shift]} shift</span>
+              </th>
             ))}
           </tr>
           {teams.length > 1 && (
@@ -99,7 +104,7 @@ export default function RosterTable({ plan, roster, highlight, renderCell, focus
                   <DayLabel plan={plan} day={row.date} />
                 </th>
                 {SHIFTS.flatMap((shift) => teams.map((teamId, i) => (
-                  <td key={shift + teamId} {...focused(row.date, shift, teamId)} className={`px-2 py-2 ${nightEdge(i)} ${workingOn(row, shift, teamId).length ? "" : "bg-red-50"}`}>
+                  <td key={shift + teamId} {...focused(row.date, shift, teamId)} className={`px-2 py-2 ${nightEdge(i)} ${workingOn(row, shift, teamId).length ? "" : "bg-bad-soft"}`}>
                     {cell(row, shift, teamId)}
                   </td>
                 )))}

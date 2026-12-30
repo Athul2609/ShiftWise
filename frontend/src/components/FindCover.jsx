@@ -23,7 +23,7 @@ export default function FindCover({ plan, roster, day, shift, team, onPick, onCl
             <div>
               <b>{option.name}</b>{option.dependent && <DependentTag />}
               <p className="text-sm text-muted">{option.shifts} shifts this period, {option.nights} at night</p>
-              {option.problems.length ? <IssueList issues={option.problems} /> : <p className="text-sm text-green-700">✓ Available</p>}
+              {option.problems.length ? <IssueList issues={option.problems} /> : <p className="text-sm text-brand-dark">✓ Available</p>}
             </div>
             <Button small variant={option.problems.length ? "light" : "primary"} onClick={() => onPick(option.doctor)}>Add</Button>
           </li>

@@ -43,7 +43,7 @@ export const dependentLabel = (dependents, doctor, period) => {
 export const SHIFTS = ["day", "night"];
 export const shiftLabel = { day: "Day", night: "Night" };
 
-export const swapShiftLabel = (plan, day, shift) => `${dayName(plan, day)} ${day} ${months[plan.month - 1]}, ${shiftLabel[shift].toLowerCase()}`;
+export const swapShiftLabel = (plan, day, shift) => `${dayName(plan, day)} ${day} ${months[plan.month - 1].slice(0, 3)}, ${shiftLabel[shift].toLowerCase()}`;
 
 // Shifts a doctor still has to work in a plan, soonest first
 export const upcomingShifts = (plan, doctorId) =>

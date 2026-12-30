@@ -103,14 +103,22 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
         {working.map((m) => (
-          <span key={m.doctor} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-brand-soft whitespace-nowrap">
+          <span key={m.doctor} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border border-line bg-white whitespace-nowrap">
             {m.name}{isDependentOn(plan.dependents, m.doctor, day) && <DependentTag />}
             <RemoveButton label={`Remove ${m.name} from ${shift} ${day}`} onClick={() => setShift(day, shift, ids.filter((i) => i !== m.doctor))} />
           </span>
         ))}
-        <Button small variant="quiet" aria-label={`Find cover for ${shift} ${day}, ${teamId}`} onClick={() => setCovering({ day, shift, team: teamId })}>
-          {working.length ? "+ Add" : "Find cover"}
-        </Button>
+        {working.length ? (
+          <button
+            type="button" title="Add a doctor" aria-label={`Find cover for ${shift} ${day}, ${teamId}`}
+            className="w-9 h-9 sm:w-7 sm:h-7 rounded-md text-lg leading-none text-muted hover:bg-brand-soft hover:text-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+            onClick={() => setCovering({ day, shift, team: teamId })}
+          >
+            +
+          </button>
+        ) : (
+          <Button small variant="light" aria-label={`Find cover for ${shift} ${day}, ${teamId}`} onClick={() => setCovering({ day, shift, team: teamId })}>Find cover</Button>
+        )}
       </span>
     );
   };
@@ -140,7 +148,7 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
   return (
     <section className="bg-white border border-line rounded-xl p-4 sm:p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold flex flex-wrap items-center gap-3">{planTitle(plan)} <Status value={plan.status} /></h2>
+        <h2 className="text-xl font-bold flex flex-wrap items-center gap-3">{planTitle(plan)} <Status value={plan.status} /></h2>
         <div className="flex flex-wrap gap-2">
           {draft ? (
             <>
@@ -160,7 +168,7 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
       </div>
 
       {plan.pending_requests > 0 && (
-        <p className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
+        <p className="px-4 py-3 rounded-lg bg-warn-soft border border-warn-line text-warn-ink">
           {plan.pending_requests} time off request{plan.pending_requests > 1 ? "s" : ""} in this period still need{plan.pending_requests > 1 ? "" : "s"} a decision. Only approved requests are kept free.
         </p>
       )}
@@ -176,9 +184,9 @@ export default function ManagePeriod({ planId, doctors, refreshKey, onChanged })
       {generated && (
         <>
           {issues.length === 0 ? (
-            <p className="px-4 py-3 rounded-lg bg-green-50 border border-green-200 text-green-900">✓ Every shift is covered and no rules are broken.</p>
+            <p className="px-4 py-3 rounded-lg bg-brand-soft border border-brand-light text-brand-dark">✓ Every shift is covered and no rules are broken.</p>
           ) : (
-            <details open={errors > 0} className={`px-4 py-3 rounded-lg border ${errors ? "bg-red-50 border-red-200 text-red-900" : "bg-amber-50 border-amber-200 text-amber-950"}`}>
+            <details open={errors > 0} className={`px-4 py-3 rounded-lg border ${errors ? "bg-bad-soft border-bad-line text-bad-ink" : "bg-warn-soft border-warn-line text-warn-ink"}`}>
               <summary className="font-medium cursor-pointer">
                 {uncovered > 0 && `${uncovered} uncovered shift${uncovered > 1 ? "s" : ""}. `}
                 {errors - uncovered > 0 && `${errors - uncovered} broken rule${errors - uncovered > 1 ? "s" : ""}. `}

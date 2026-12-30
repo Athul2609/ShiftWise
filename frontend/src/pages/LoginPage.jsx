@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { Logo } from "../components/icons";
 import { Button, Field, Input } from "../components/ui";
 
 export default function LoginPage() {
@@ -43,7 +44,7 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen flex flex-col items-center justify-center gap-6 p-4">
       <div className="text-center">
-        <h1 className="text-4xl font-semibold text-brand">ShiftWise</h1>
+        <h1 className="text-4xl"><Logo /></h1>
         <p className="text-muted mt-1">Rosters, time off and shift swaps for your team</p>
       </div>
       <form onSubmit={submit} className="w-full max-w-sm p-6 rounded-xl bg-white border border-line space-y-4">
@@ -65,7 +66,7 @@ export default function LoginPage() {
           </label>
         )}
         {message && !error && <p className="text-sm text-muted">{message}</p>}
-        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="text-sm text-bad-ink">{error}</p>}
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? "Please wait..." : otpSent ? "Sign in" : "Email me a code"}
         </Button>

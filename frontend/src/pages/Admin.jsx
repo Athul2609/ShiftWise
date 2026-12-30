@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { ROLES } from "../auth";
-import { Button, Input, Page, Section, Select, Table, Td, Th } from "../components/ui";
+import { Button, Field, Input, Page, Section, Select, Status, Table, Td, Th } from "../components/ui";
 import { useFeedback } from "../feedback";
 
 const STREAKS = [
@@ -40,9 +40,9 @@ export default function Admin() {
   return (
     <Page title="Doctors">
       <Section title="Add a doctor" hint="They sign in with a code sent to their email.">
-        <form onSubmit={add} className="flex flex-wrap gap-2">
-          <Input aria-label="Name" required placeholder="Name" value={newDoctor.name} onChange={(e) => setNewDoctor({ ...newDoctor, name: e.target.value })} />
-          <Input aria-label="Email" required type="email" placeholder="Email" value={newDoctor.email} onChange={(e) => setNewDoctor({ ...newDoctor, email: e.target.value })} />
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <Field label="Name" className="w-full sm:w-64"><Input required value={newDoctor.name} onChange={(e) => setNewDoctor({ ...newDoctor, name: e.target.value })} /></Field>
+          <Field label="Email" className="w-full sm:w-64"><Input required type="email" value={newDoctor.email} onChange={(e) => setNewDoctor({ ...newDoctor, email: e.target.value })} /></Field>
           <Button type="submit">Add doctor</Button>
         </form>
       </Section>
@@ -56,46 +56,51 @@ export default function Admin() {
           </>
         ) : <Button variant="light" onClick={() => setEdits({})}>Edit</Button>}
       >
-        <Table
-          head={
-            <tr>
-              <Th>Name</Th><Th>Email</Th><Th>Role</Th>
-              {edits ? <>{STREAKS.map(([field, label]) => <Th key={field}>{label}</Th>)}<Th>Worked last night</Th></> : <Th />}
-            </tr>
-          }
-        >
-          {doctors.map((doctor) => {
-            const id = doctor.doctor_id;
-            if (!edits) {
+        {!edits ? (
+          <ul className="divide-y divide-line">
+            {doctors.map((doctor) => (
+              <li key={doctor.doctor_id} className="py-2 flex items-center gap-4">
+                <div className="min-w-0 flex-1 sm:flex sm:items-center">
+                  <p className="font-semibold sm:w-64">{doctor.name}</p>
+                  <p className="text-sm text-muted break-words">{doctor.email}</p>
+                </div>
+                {doctor.role !== ROLES.DOCTOR && <Status value="approved" label={doctor.role === ROLES.ADMIN ? "Admin" : "Team manager"} />}
+                <Button small variant="quiet" aria-label={`Remove ${doctor.name}`} onClick={() => remove(doctor)}>Remove</Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Table
+            head={
+              <tr>
+                <Th>Name</Th><Th>Email</Th><Th>Role</Th>
+                {STREAKS.map(([field, label]) => <Th key={field}>{label}</Th>)}<Th>Worked last night</Th>
+              </tr>
+            }
+          >
+            {doctors.map((doctor) => {
+              const id = doctor.doctor_id;
+              const value = (field) => edits[id]?.[field] ?? doctor[field];
               return (
                 <tr key={id}>
-                  <Td className="font-medium">{doctor.name}</Td>
-                  <Td className="text-muted">{doctor.email}</Td>
-                  <Td>{["Doctor", "Team manager", "Admin"][doctor.role]}</Td>
-                  <Td className="text-right"><Button small variant="quiet" onClick={() => remove(doctor)}>Remove</Button></Td>
+                  <Td><Input aria-label="Name" className="w-full min-w-36" value={value("name")} onChange={(e) => edit(id, "name", e.target.value)} /></Td>
+                  <Td><Input aria-label="Email" type="email" className="w-full min-w-52" value={value("email")} onChange={(e) => edit(id, "email", e.target.value)} /></Td>
+                  <Td>
+                    <Select aria-label="Role" value={value("role")} onChange={(e) => edit(id, "role", Number(e.target.value))}>
+                      <option value={ROLES.DOCTOR}>Doctor</option>
+                      <option value={ROLES.MANAGER}>Team manager</option>
+                      <option value={ROLES.ADMIN}>Admin</option>
+                    </Select>
+                  </Td>
+                  {STREAKS.map(([field, label]) => (
+                    <Td key={field}><Input aria-label={label} type="number" min="0" className="w-20" value={value(field)} onChange={(e) => edit(id, field, e.target.value)} /></Td>
+                  ))}
+                  <Td><input aria-label="Worked last night" type="checkbox" className="w-5 h-5 accent-brand" checked={value("worked_last_shift")} onChange={(e) => edit(id, "worked_last_shift", e.target.checked)} /></Td>
                 </tr>
               );
-            }
-            const value = (field) => edits[id]?.[field] ?? doctor[field];
-            return (
-              <tr key={id}>
-                <Td><Input aria-label="Name" className="w-full min-w-36" value={value("name")} onChange={(e) => edit(id, "name", e.target.value)} /></Td>
-                <Td><Input aria-label="Email" type="email" className="w-full min-w-52" value={value("email")} onChange={(e) => edit(id, "email", e.target.value)} /></Td>
-                <Td>
-                  <Select aria-label="Role" value={value("role")} onChange={(e) => edit(id, "role", Number(e.target.value))}>
-                    <option value={ROLES.DOCTOR}>Doctor</option>
-                    <option value={ROLES.MANAGER}>Team manager</option>
-                    <option value={ROLES.ADMIN}>Admin</option>
-                  </Select>
-                </Td>
-                {STREAKS.map(([field, label]) => (
-                  <Td key={field}><Input aria-label={label} type="number" min="0" className="w-20" value={value(field)} onChange={(e) => edit(id, field, e.target.value)} /></Td>
-                ))}
-                <Td><input aria-label="Worked last night" type="checkbox" className="w-5 h-5 accent-brand" checked={value("worked_last_shift")} onChange={(e) => edit(id, "worked_last_shift", e.target.checked)} /></Td>
-              </tr>
-            );
-          })}
-        </Table>
+            })}
+          </Table>
+        )}
       </Section>
     </Page>
   );

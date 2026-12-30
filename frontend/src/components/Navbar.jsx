@@ -3,15 +3,10 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ROLES, useAuth } from "../auth";
 import { formatTime } from "../utils/utils";
+import { BellIcon, Logo, ManageIcon, PeopleIcon, RosterIcon, SwapIcon, TimeOffIcon } from "./icons";
 
 const linkStyle = ({ isActive }) =>
-  `px-3 py-2 rounded-lg transition-colors ${isActive ? "bg-brand-soft text-brand-dark font-medium" : "text-muted hover:text-ink hover:bg-page"}`;
-
-const BellIcon = () => (
-  <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9" /><path d="M10 20a2.2 2.2 0 0 0 4 0" />
-  </svg>
-);
+  `px-3 py-2 rounded-lg transition-colors ${isActive ? "bg-brand-soft text-brand-dark font-semibold" : "text-muted hover:text-ink hover:bg-page"}`;
 
 const Notifications = () => {
   const [data, setData] = useState({ unread: 0, items: [] });
@@ -50,7 +45,7 @@ const Notifications = () => {
       <button type="button" onClick={toggle} className="relative p-2 rounded-lg text-muted hover:text-ink hover:bg-page" aria-expanded={open} aria-label={`Notifications, ${data.unread} unread`}>
         <BellIcon />
         {data.unread > 0 && (
-          <span className="absolute top-0 right-0 min-w-5 px-1 rounded-full bg-red-700 text-white text-xs leading-5 text-center">{data.unread > 9 ? "9+" : data.unread}</span>
+          <span className="absolute top-0 right-0 min-w-5 px-1 rounded-full bg-bad text-white text-xs leading-5 text-center">{data.unread > 9 ? "9+" : data.unread}</span>
         )}
       </button>
       {open && (
@@ -74,35 +69,35 @@ const Notifications = () => {
 export default function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const [menuOpen, setMenuOpen] = useState(false);
   if (!user) return null;
 
   const links = [
-    ["/", "Roster"],
-    ...(user.role === ROLES.ADMIN ? [] : [["/request", "Time off"], ["/swaps", "Swaps"]]),
-    ...(user.role >= ROLES.MANAGER ? [["/manage-team", "Manage"]] : []),
-    ...(user.role === ROLES.ADMIN ? [["/admin", "Doctors"]] : []),
+    ["/", "Roster", RosterIcon],
+    ...(user.role === ROLES.ADMIN ? [] : [["/request", "Time off", TimeOffIcon], ["/swaps", "Swaps", SwapIcon]]),
+    ...(user.role >= ROLES.MANAGER ? [["/manage-team", "Manage", ManageIcon]] : []),
+    ...(user.role === ROLES.ADMIN ? [["/admin", "Doctors", PeopleIcon]] : []),
   ];
-  const items = (
-    <>
-      {links.map(([to, label]) => <NavLink key={to} to={to} className={linkStyle} onClick={() => setMenuOpen(false)}>{label}</NavLink>)}
-      <button type="button" className={`${linkStyle({})} text-left`} onClick={() => { logout(); navigate("/login"); }}>Sign out</button>
-    </>
-  );
 
   return (
-    <header className="bg-white border-b border-line sticky top-0 z-10">
-      <nav className="max-w-6xl mx-auto px-4 h-16 flex justify-between items-center">
-        <Link to="/" className="text-2xl font-semibold text-brand">ShiftWise</Link>
-        <div className="flex items-center gap-1">
-          <div className="hidden md:flex items-center gap-1">{items}</div>
+    <>
+      <header className="bg-white border-b border-line sticky top-0 z-10">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center gap-1">
+          <Link to="/" className="flex text-2xl mr-auto"><Logo /></Link>
+          <nav aria-label="Main" className="hidden md:flex items-center gap-1">
+            {links.map(([to, label]) => <NavLink key={to} to={to} className={linkStyle}>{label}</NavLink>)}
+          </nav>
           <Notifications />
-          <button type="button" onClick={() => setMenuOpen(!menuOpen)} className="p-2 w-10 text-2xl leading-none text-muted md:hidden" aria-label="Menu" aria-expanded={menuOpen}>
-            {menuOpen ? "✕" : "☰"}
-          </button>
+          <button type="button" className={linkStyle({})} onClick={() => { logout(); navigate("/login"); }}>Sign out</button>
         </div>
+      </header>
+      {/* On phones the pages sit within reach of a thumb, always visible */}
+      <nav aria-label="Main" className="md:hidden fixed bottom-0 inset-x-0 z-10 bg-white border-t border-line flex pb-[env(safe-area-inset-bottom)]">
+        {links.map(([to, label, Icon]) => (
+          <NavLink key={to} to={to} className={({ isActive }) => `flex-1 py-2 flex flex-col items-center gap-0.5 text-xs ${isActive ? "text-brand font-bold" : "text-muted"}`}>
+            {({ isActive }) => <><span className={`px-4 py-0.5 rounded-full ${isActive ? "bg-brand-soft" : ""}`}><Icon /></span>{label}</>}
+          </NavLink>
+        ))}
       </nav>
-      {menuOpen && <div className="md:hidden border-t border-line px-4 py-3 flex flex-col gap-1">{items}</div>}
-    </header>
+    </>
   );
 }

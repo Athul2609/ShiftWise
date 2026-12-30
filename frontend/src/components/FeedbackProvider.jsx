@@ -4,8 +4,8 @@ import { Button, IssueList, Modal } from "./ui";
 
 const TOAST_STYLES = {
   success: "bg-ink text-white",
-  warning: "bg-amber-100 text-amber-950 border border-amber-300",
-  error: "bg-red-100 text-red-900 border border-red-300",
+  warning: "bg-warn-soft text-warn-ink border border-warn-line",
+  error: "bg-bad-soft text-bad-ink border border-bad-line",
 };
 
 const Toast = ({ toast, onClose }) => {
@@ -16,7 +16,7 @@ const Toast = ({ toast, onClose }) => {
   }, [toast, onClose]);
 
   return (
-    <div className="fixed z-40 bottom-4 inset-x-4 flex justify-center pointer-events-none">
+    <div className="fixed z-40 bottom-20 md:bottom-4 inset-x-4 flex justify-center pointer-events-none">
       <div role={toast.tone === "success" ? "status" : "alert"} className={`pointer-events-auto max-w-lg rounded-lg shadow-lg px-4 py-3 flex items-start gap-4 ${TOAST_STYLES[toast.tone]}`}>
         <p>{toast.text}</p>
         <button type="button" aria-label="Close message" onClick={onClose}>✕</button>

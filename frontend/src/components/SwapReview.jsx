@@ -16,7 +16,7 @@ export default function SwapReview({ onChange, onCount }) {
 
   return (
     <Section title="Swaps to approve">
-      <SwapList swaps={swaps} empty="No swaps are waiting." actions={(s) => [["Approve", () => act(s, "approve")], ["Reject", () => act(s, "reject")]]} />
+      <SwapList showStatus={false} swaps={swaps} empty="No swaps are waiting." actions={(s) => [["Approve", () => act(s, "approve")], ["Reject", () => act(s, "reject")]]} />
     </Section>
   );
 }

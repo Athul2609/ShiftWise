@@ -58,7 +58,7 @@ export default function ManageTeam() {
             className={`px-4 py-3 -mb-px border-b-2 whitespace-nowrap ${tab === name ? "border-brand text-brand font-semibold" : "border-transparent text-muted hover:text-ink"}`}
           >
             {label}
-            {name === "requests" && waiting > 0 && <span className="ml-2 px-2 py-0.5 rounded-full bg-red-700 text-white text-xs">{waiting}</span>}
+            {name === "requests" && waiting > 0 && <span className="ml-2 px-2 py-0.5 rounded-full bg-bad text-white text-xs">{waiting}</span>}
           </button>
         ))}
       </div>

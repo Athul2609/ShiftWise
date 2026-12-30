@@ -1,7 +1,7 @@
 import { dayName, months, shiftLabel } from "../utils/utils";
 import { Button, Empty, Status } from "./ui";
 
-export default function SwapList({ swaps, empty, actions }) {
+export default function SwapList({ swaps, empty, actions, showStatus = true }) {
   if (!swaps.length) return <Empty>{empty}</Empty>;
   const describe = (plan, day, shift) => `${dayName(plan, day)} ${day} ${months[plan.month - 1]}, ${shiftLabel[shift].toLowerCase()} shift`;
 
@@ -17,7 +17,7 @@ export default function SwapList({ swaps, empty, actions }) {
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Status value={swap.status} label={swap.status_label} />
+            {showStatus && <Status value={swap.status} label={swap.status_label} />}
             {actions(swap).map(([label, onClick], i) => <Button key={label} small variant={i ? "light" : "primary"} onClick={onClick}>{label}</Button>)}
           </div>
         </li>

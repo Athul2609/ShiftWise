@@ -2,16 +2,21 @@ import { useState } from "react";
 import { api } from "../api";
 import { useFeedback } from "../feedback";
 import { swapShiftLabel, upcomingShifts } from "../utils/utils";
+import { ShiftMark } from "./icons";
 import { Button, Empty } from "./ui";
 
-const Step = ({ title, children }) => (
+const Step = ({ title, columns, children }) => (
   <div>
-    <h3 className="font-medium mb-2">{title}</h3>
-    <div className="flex flex-wrap gap-2" role="group" aria-label={title}>{children}</div>
+    <h3 className="font-semibold mb-2">{title}</h3>
+    <div className={columns ? "grid grid-cols-2 sm:flex sm:flex-wrap gap-2" : "flex flex-wrap gap-2"} role="group" aria-label={title}>{children}</div>
   </div>
 );
 
-const Choice = ({ chosen, ...props }) => <Button small variant={chosen ? "primary" : "light"} aria-pressed={chosen} {...props} />;
+const Choice = ({ chosen, shift, children, ...props }) => (
+  <Button small variant={chosen ? "primary" : "light"} aria-pressed={chosen} className="inline-flex items-center gap-2 text-left" {...props}>
+    {shift && <ShiftMark shift={shift} />}<span>{children}</span>
+  </Button>
+);
 
 // Pick one of your shifts, then a colleague who can take it, then what you take in return.
 // The server only offers swaps that don't break a rule.
@@ -53,9 +58,9 @@ export default function AskForSwap({ plans, swaps, doctorId, onAsked }) {
   if (!shifts.length) return <Empty>You have no upcoming shifts to swap.</Empty>;
   return (
     <div className="space-y-6">
-      <Step title="Which shift do you want to give away?">
+      <Step columns title="Which shift do you want to give away?">
         {shifts.map((s) => (
-          <Choice key={s.key} chosen={mine?.key === s.key} disabled={isAsked(s)} onClick={() => chooseShift(s)}>
+          <Choice key={s.key} shift={s.shift} chosen={mine?.key === s.key} disabled={isAsked(s)} onClick={() => chooseShift(s)}>
             {s.label}{isAsked(s) && " (already asked)"}
           </Choice>
         ))}
@@ -67,10 +72,10 @@ export default function AskForSwap({ plans, swaps, doctorId, onAsked }) {
         </Step>
       )}
       {colleague && (
-        <Step title="Which shift will you take in return?">
+        <Step columns title="Which shift will you take in return?">
           {colleague.can_cover && <Choice chosen={inReturn === "none"} onClick={() => setInReturn("none")}>None, just cover mine</Choice>}
           {colleague.returns.map((r) => (
-            <Choice key={`${r.date}-${r.shift}`} chosen={inReturn === r} onClick={() => setInReturn(r)}>{swapShiftLabel(mine.plan, r.date, r.shift)}</Choice>
+            <Choice key={`${r.date}-${r.shift}`} shift={r.shift} chosen={inReturn === r} onClick={() => setInReturn(r)}>{swapShiftLabel(mine.plan, r.date, r.shift)}</Choice>
           ))}
         </Step>
       )}

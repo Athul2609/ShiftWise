@@ -33,7 +33,7 @@ export default function Calendar({ month, year, selected, onToggle, onMove, onPr
             style={day === 1 ? { gridColumnStart: firstWeekday + 1 } : undefined}
             disabled={isDisabled(new Date(year, month - 1, day))}
             aria-pressed={selected.includes(day)}
-            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-lg disabled:text-gray-400 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-lg disabled:text-muted/50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
               selected.includes(day) ? "bg-brand text-white font-semibold" : "enabled:bg-page enabled:hover:bg-brand-soft"
             }`}
             onClick={() => onToggle(day)}
