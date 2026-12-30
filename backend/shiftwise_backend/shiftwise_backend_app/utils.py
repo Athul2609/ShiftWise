@@ -1,21 +1,20 @@
-import random
-import string
-from datetime import datetime, timedelta
+import secrets
+from datetime import datetime, timedelta, timezone
 
 import jwt
 from django.conf import settings
 
-# Utility function to generate a random OTP
-def generate_otp():
-    return ''.join(random.choices(string.digits, k=6))
 
-# Utility Function to generate JWT token
+def generate_otp():
+    return f'{secrets.randbelow(10 ** 6):06d}'
+
+
 def generate_jwt(doctor):
+    now = datetime.now(timezone.utc)
     payload = {
         'doctor_id': doctor.doctor_id,
-        'role':doctor.role,
-        'exp': datetime.utcnow() + timedelta(hours=1),  # Token expiration time
-        'iat': datetime.utcnow(),
+        'role': doctor.role,  # only used by the frontend to choose menus
+        'exp': now + timedelta(hours=settings.SESSION_HOURS),
+        'iat': now,
     }
-    token = jwt.encode(payload, settings.SECRET_KEY, algorithm='HS256')
-    return token
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm='HS256')

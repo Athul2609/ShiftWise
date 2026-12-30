@@ -1,41 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { API_BASE_URL } from "../config";
-export default function OffDoctorsByDate({ hoverDate }) {
-  const [doctors, setDoctors] = useState([]);
-  // Fetch doctors data based on hoverDate
-  useEffect(() => {
-    if (hoverDate) {
-      fetch(`${API_BASE_URL}/api/off-requests/date/${hoverDate}`)
-        .then((response) => response.json())
-        .then((data) => {
-          // Extract doctor names from the response
-          const doctorNames = data.map((item) => item.doctor_name);
-          setDoctors(doctorNames);
-        })
-        .catch((error) => console.error('Error fetching doctors:', error));
-    }
-  }, [hoverDate]);
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { months } from "../utils/utils";
 
-  return (
-    <div className="p-4 rounded-lg bg-[#F5EDED] text-[#6482AD] font-outfit w-4/5 max-w-xs sm:max-w-sm md:max-w-lg flex justify-center items-center h-40 mb-8">
-   {!hoverDate ? (
-        <p>Hover over a date to see which doctors are off or on leave.</p>
-      ) : (
-        doctors.length > 0 ? (
-          <div>
-            <p>Doctors taking off/leave on {hoverDate}:</p>
-            <ul>
-              {doctors.map((doctorName, index) => (
-                <li key={index} className="mb-2">
-                  {doctorName}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p>No doctors are on off/leave on this date.</p>
-        )
-      )}
-    </div>
-  );
+export default function OffDoctorsByDate({ day, month, year }) {
+  const [names, setNames] = useState(null);
+
+  useEffect(() => {
+    setNames(null);
+    if (!day) return undefined;
+    let current = true; // ignore answers for a day the pointer has left
+    const timer = setTimeout(() => {
+      api(`off-requests/on/${year}/${month}/${day}/`).then((data) => current && setNames(data)).catch(() => {});
+    }, 150);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [day, month, year]);
+
+  let text = "Point at or select a date to see who else has asked for it.";
+  if (day) {
+    const date = `${day} ${months[month - 1]}`;
+    if (!names) text = `Checking ${date}...`;
+    else text = names.length ? `Asked for ${date}: ${names.join(", ")}` : `Nobody has asked for ${date}.`;
+  }
+  return <p className="text-sm text-muted" aria-live="polite">{text}</p>;
 }

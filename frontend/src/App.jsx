@@ -1,103 +1,58 @@
-import React, { useState, useEffect, createContext, useContext } from 'react';
-import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
-import {jwtDecode} from 'jwt-decode';
-import Cookies from 'js-cookie';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Cookies from "js-cookie";
+import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
 
-import Navbar from './components/Navbar';
-import HomePage from './pages/HomePage';
-import RequestPage from './pages/RequestPage';
-import ManageTeam from './pages/ManageTeam';
-import Admin from './pages/Admin';
-import LoginPage from './pages/LoginPage';
-
-// Create Authentication Context
-export const AuthContext = createContext();
+import { setSignedOutHandler, TOKEN_COOKIE } from "./api";
+import { AuthContext, readUser, ROLES, useAuth } from "./auth";
+import FeedbackProvider from "./components/FeedbackProvider";
+import Navbar from "./components/Navbar";
+import Admin from "./pages/Admin";
+import HomePage from "./pages/HomePage";
+import LoginPage from "./pages/LoginPage";
+import ManageTeam from "./pages/ManageTeam";
+import RequestPage from "./pages/RequestPage";
+import SwapsPage from "./pages/SwapsPage";
 
 const AuthProvider = ({ children }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [user, setUser] = useState({ role: 0 });
+  const [user, setUser] = useState(readUser);
 
-  const login = (token) => {
-    const decodedToken = jwtDecode(token);
-    setIsAuthenticated(true);
-    setUser({ doctorId: decodedToken.doctor_id, role: decodedToken.role });
-  };
-
-  const logout = () => {
-    Cookies.remove('jwt');
-    setIsAuthenticated(false);
-    setUser({ role: 0 });
-  };
-
-  useEffect(() => {
-    const token = Cookies.get('jwt'); // Retrieve token from cookies
-    if (token) {
-      try {
-        const decodedToken = jwtDecode(token);
-        const currentTime = Date.now() / 1000;
-        if (decodedToken.exp > currentTime) {
-          login(token);
-        } else {
-          logout();
-        }
-      } catch (error) {
-        console.error('Invalid token:', error);
-        logout();
-      }
-    }
+  const login = useCallback((token) => {
+    Cookies.set(TOKEN_COOKIE, token, { sameSite: "strict", secure: window.location.protocol === "https:" });
+    setUser(readUser());
   }, []);
+  const logout = useCallback(() => {
+    Cookies.remove(TOKEN_COOKIE);
+    setUser(null);
+  }, []);
+  useEffect(() => setSignedOutHandler(logout), [logout]);
 
-  return (
-    <AuthContext.Provider value={{ isAuthenticated, login, logout, user }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  const value = useMemo(() => ({ user, login, logout }), [user, login, logout]);
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
-
-const useAuth = () => useContext(AuthContext);
-
-// Protected Route Component(for some reason the AuthContext was always giving default values so had to do it like this)
-const ProtectedRoute = ({ element, requiredRole }) => {
-  const token = Cookies.get('jwt');
-  if (token) {
-    try {
-      const decodedToken = jwtDecode(token);
-      const currentTime = Date.now() / 1000;
-      if (decodedToken.exp > currentTime) {
-        if (requiredRole !== undefined && decodedToken.role !== requiredRole) {
-          return <Navigate to="/" replace />;
-        }
-      } else {
-        return <Navigate to="/login" replace />;
-      }
-    } catch (error) {
-      console.error('Invalid token:', error);
-    }
-  }
-  else{
-    return <Navigate to="/login" replace />;
-  }
-
-  return element;
+// Hides pages people can't use. The server checks every request as well.
+const Protected = ({ children, minRole = ROLES.DOCTOR }) => {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role < minRole) return <Navigate to="/" replace />;
+  return children;
 };
-
-function App() {
+export default function App() {
   return (
     <AuthProvider>
-      <Router>
-        <Navbar />
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/" element={<ProtectedRoute element={<HomePage />} />} />
-          <Route path="/request" element={<ProtectedRoute element={<RequestPage />} />} />
-          {/* <Route path="/manage-team" element={<ProtectedRoute element={<ManageTeam />} requiredRole={1} />} /> */}
-          <Route path="/manage-team" element={<ManageTeam />} />
-          {/* <Route path="/admin" element={<ProtectedRoute element={<Admin />} requiredRole={2} />} /> */}
-          <Route path="/admin" element={<Admin />} />
-        </Routes>
-      </Router>
+      <FeedbackProvider>
+        <Router>
+          <Navbar />
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/" element={<Protected><HomePage /></Protected>} />
+            <Route path="/request" element={<Protected><RequestPage /></Protected>} />
+            <Route path="/swaps" element={<Protected><SwapsPage /></Protected>} />
+            <Route path="/manage-team" element={<Protected minRole={ROLES.MANAGER}><ManageTeam /></Protected>} />
+            <Route path="/admin" element={<Protected minRole={ROLES.ADMIN}><Admin /></Protected>} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Router>
+      </FeedbackProvider>
     </AuthProvider>
   );
 }
-
-export default App;

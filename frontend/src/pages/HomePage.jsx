@@ -1,59 +1,53 @@
-// src/pages/Home.jsx
-import React, { useEffect, useState } from 'react';
-import ViewRoster from '../components/ViewRoster';
-import ViewOffs from '../components/ViewOffs';
-import { API_BASE_URL } from '../config';
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { ROLES, useAuth } from "../auth";
+import MyRequests from "../components/MyRequests";
+import NextShifts from "../components/NextShifts";
+import PastRosters from "../components/PastRosters";
+import RosterTable from "../components/RosterTable";
+import { Button, Empty, Page, Section } from "../components/ui";
+import { useFeedback } from "../feedback";
+import { downloadExcel } from "../utils/excel";
+import { planTitle, SHIFTS, upcomingShifts } from "../utils/utils";
 
-const HomePage = () => {
-  const [rosters, setRosters] = useState(null);
-  const [loading, setLoading] = useState(true);
+export default function HomePage() {
+  const { user } = useAuth();
+  const { run } = useFeedback();
+  const [plans, setPlans] = useState(null);
+  const [onlyMine, setOnlyMine] = useState(false);
 
+  const load = useCallback(() => run(async () => {
+    const { plans: list } = await api("plans/");
+    setPlans(await Promise.all(list.map((plan) => api(`plans/${plan.roster_id}/`))));
+  }), [run]);
+  useEffect(() => { load(); }, [load]);
 
-  const months = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December"
-  ];
-
-  useEffect(() => {
-    const fetchRosters = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/algoplan/filter/`);
-        const data = await response.json();
-        setRosters(data);
-        setLoading(false)
-      } catch (error) {
-        console.error("Error fetching algoplan:", error);
-        setLoading(false)
-      }
-    };
-    setLoading(true)
-    fetchRosters();
-  }, []);
-
-  if (loading) 
-    {
-        return <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center">
-                  <div className="flex flex-col items-center">
-                    <div className="w-16 h-16 border-4 border-blue-500 border-dashed rounded-full animate-spin"></div>
-                    <p className="mt-4 text-lg text-white">Loading...</p>
-                  </div>
-                </div>
-    }
+  const doctorId = user?.doctorId;
+  const rostered = user?.role !== ROLES.ADMIN;
+  const isMine = (row) => SHIFTS.some((shift) => row[shift].includes(doctorId));
 
   return (
-    <div className="bg-[#7FA1C3] min-h-screen h-full flex flex-col items-center py-8 px-4">
-      {rosters?.length ? (
-        rosters.map((item, index) => (
-          <div key={item.roster_id} className="mb-6 text-center">
-            <ViewRoster roster_id={item.roster_id} />
-          </div>
-        ))
-      ) : (
-        <p className="text-white text-lg">No Roster to show as of now</p>
-      )}
-      <ViewOffs />
-    </div>
+    <Page title="Roster">
+      {plans?.length === 0 && <Section title="No roster yet"><Empty>The next roster will show up here once it is published.</Empty></Section>}
+      {plans?.length > 0 && rostered && <NextShifts shifts={plans.flatMap((plan) => upcomingShifts(plan, doctorId))} doctorId={doctorId} />}
+      {plans?.map((plan) => (
+        <Section
+          key={plan.roster_id}
+          title={planTitle(plan)}
+          actions={
+            <>
+              {rostered && (
+                <Button small variant="light" aria-pressed={onlyMine} onClick={() => setOnlyMine(!onlyMine)}>{onlyMine ? "Show all days" : "Show my shifts"}</Button>
+              )}
+              <Button small variant="light" onClick={() => run(() => downloadExcel(plan))}>Download</Button>
+            </>
+          }
+        >
+          <RosterTable plan={plan} roster={onlyMine ? plan.roster.filter(isMine) : plan.roster} highlight={doctorId} />
+        </Section>
+      ))}
+      {rostered && <MyRequests />}
+      <PastRosters highlight={doctorId} />
+    </Page>
   );
-};
-
-export default HomePage;
+}

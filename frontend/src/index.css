@@ -1,13 +1,27 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-
-.font-outfit {
-  font-family: 'Outfit', sans-serif;
+@layer base {
+  body {
+    @apply bg-page text-ink font-sans;
+  }
 }
 
-.body {
-    background-color: 7FA1C3;
+@layer utilities {
+  .animate-progress {
+    animation: progress 8s cubic-bezier(0.1, 0.7, 0.3, 1) 0.15s both;
+  }
+  .animate-appear-late {
+    animation: appear 0.2s 1s both;
+  }
+  @keyframes progress {
+    from { width: 0; }
+    to { width: 95%; }
+  }
+  @keyframes appear {
+    from { opacity: 0; }
+  }
 }
