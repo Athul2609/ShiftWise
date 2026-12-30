@@ -3,6 +3,7 @@
 from django.urls import path
 from .views import (
     DoctorCreateView,
+    DoctorCreateWithWorkHistoryView,
     DoctorListView,
     DoctorUpdateView,
     DoctorDeleteView,
@@ -30,19 +31,26 @@ from .views import (
     AlgoPlanListView,
     AlgoPlanCreateView,
     AlgoPlanFilterView,
+    AlgoPlanManagerView,
     AlgoPlanListByIDView,
     WorkHistoryByRosterIDView,
     send_otp, 
     verify_otp,
+    AddDoctorLater,
+    DeleteDoctorFromTeam,
+    CreateSmartOffRequestView,
+    DeleteSmartOffRequestView
 )
 
 urlpatterns = [
     path('algoplan/<int:roster_id>/', AlgoPlanListByIDView.as_view(), name='algoplan-by-id'),
     path('algoplan/create/', AlgoPlanCreateView.as_view(), name='algoplan-create'), #checked
     path('algoplan/filter/', AlgoPlanFilterView.as_view(), name='algoplan-filter'),
+    path('algoplan/filter-manager/', AlgoPlanManagerView.as_view(), name='algoplan-filter-manager'),
     path('algoplan/', AlgoPlanListView.as_view(), name='algoplan-list'), #checked
     path('doctors/', DoctorListView.as_view(), name='doctor-list'), #checked
     path('doctors/create/', DoctorCreateView.as_view(), name='doctor-create'), #checked
+    path('doctor-create-with-history/', DoctorCreateWithWorkHistoryView.as_view(), name='doctor-create-with-history'),
     path('doctors/<int:doctor_id>/', DoctorUpdateView.as_view(), name='doctor-update'), #checked
     path('doctors/delete/<int:doctor_id>/', DoctorDeleteView.as_view(), name='doctor-delete'), #checked
     path('doctor/<int:doctor_id>/', DoctorDetailView.as_view(), name='doctor-detail'), #checked
@@ -56,6 +64,8 @@ urlpatterns = [
     path('teams/<int:roster_id>/', TeamsByRosterView.as_view(), name='teams-by-roster'), #checked
     path('teams/', TeamListView.as_view(), name='team-list'), #checked
     path('off-requests/create/', OffRequestCreateView.as_view(), name='create-off-request'), #checked
+    path('off-requests/smart-create/', CreateSmartOffRequestView.as_view(), name='smart-create-off-request'),
+    path('off-requests/smart-delete/', DeleteSmartOffRequestView.as_view(), name='smart-delete-off-request'),
     path('off-requests/', OffRequestListView.as_view(), name='list-off-requests'), #checked
     path('off-requests/date/<int:date>/', OffRequestByDateView.as_view(), name='off-requests-by-date'), #checked
     path('off-requests/<int:doctor_id>/<int:date>/', OffRequestDeleteView.as_view(), name='offrequest-delete'),
@@ -69,4 +79,6 @@ urlpatterns = [
     path('work-history/<int:roster_id>/',WorkHistoryByRosterIDView.as_view(),name='work-history-by-roster-id'),
     path('send-otp/', send_otp, name='send_otp'),
     path('verify-otp/', verify_otp, name='verify_otp'),
+    path('add-doctor-later/', AddDoctorLater.as_view(), name='add-doctor-later'),
+    path('delete-doctor-from-team/', DeleteDoctorFromTeam.as_view(), name='delete-doctor-from-team'),
 ]

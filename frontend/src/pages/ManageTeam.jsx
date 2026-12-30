@@ -15,7 +15,7 @@ export default function TeamManagement() {
     const fetchRosters = async () => {
       setLoading(true);
       try {
-        const response = await fetch(`${API_BASE_URL}/api/algoplan/filter/`);
+        const response = await fetch(`${API_BASE_URL}/api/algoplan/filter-manager/`);
         if (!response.ok) {
           throw new Error("Failed to fetch roster data.");
         }
@@ -24,7 +24,7 @@ export default function TeamManagement() {
         setRosters(data);
 
         if (data.length > 0) {
-          const rosterResponse = await fetch(`${API_BASE_URL}/api/roster/${data[0].roster_id}/`);
+          const rosterResponse = await fetch(`${API_BASE_URL}/api/roster/${data[data.length-1].roster_id}/`);
           if (!rosterResponse.ok) {
             throw new Error("Failed to fetch detailed roster info.");
           }
@@ -33,6 +33,10 @@ export default function TeamManagement() {
           if (rosterDetails.length) {
             setShowCreatePeriod(true);
           }
+        }
+        else
+        {
+          setShowCreatePeriod(true);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unknown error");

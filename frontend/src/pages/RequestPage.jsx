@@ -70,7 +70,7 @@ const RequestPage = () => {
           type: requestType
         };
 
-        const response = await fetch(`${API_BASE_URL}/api/off-requests/create/`, {
+        const response = await fetch(`${API_BASE_URL}/api/off-requests/smart-create/`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(requestBody),

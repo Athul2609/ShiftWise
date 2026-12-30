@@ -56,20 +56,22 @@ function ManagePeriodOffs({
     }
   }, [startDate, endDate, month, year]);
 
-  const handleDelete = async (doctorId, date) => {
+  const handleDelete = async ({ doctor, date, month, year }) => {
     // const confirm = window.confirm('Are you sure you want to delete this off request?');
     // if (!confirm) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/off-requests/${doctorId}/${date}/`, {
-        method: 'DELETE'
+      const res = await fetch(`${API_BASE_URL}/api/off-requests/smart-delete/`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctor, date, month, year }),
       });
 
       if (!res.ok) throw new Error('Delete request failed.');
 
       // Optimistically update UI
       setOffRequests(prev =>
-        prev.filter(req => !(req.doctor === doctorId && req.date === date))
+        prev.filter(req => !(req.doctor === doctor && req.date === date && req.month === month && req.year === year))
       );
 
       setSuccessPopup(true);
@@ -114,7 +116,7 @@ function ManagePeriodOffs({
                 <td className="py-2 px-4 border-[#6482AD] text-center">
                   <button
                     className="text-white px-3 py-1 rounded"
-                    onClick={() => handleDelete(req.doctor, req.date)}
+                    onClick={() => handleDelete(req)}
                   >
                     🗑️
                   </button>

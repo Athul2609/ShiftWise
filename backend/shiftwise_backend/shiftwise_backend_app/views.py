@@ -12,9 +12,10 @@ from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 from django.db.models import F
 
 from .authentication import verify_jwt
@@ -35,6 +36,102 @@ from .models import AlgoPlan
 from .serializers import AlgoPlanSerializer
 from django.db.models import Q
 
+def get_period_requests(doctor, plan):
+    """
+    Return (blocked_dates, no_of_leaves) for a doctor within a plan's period.
+
+    Both 'off' and 'leave' requests block a date from being scheduled, but only
+    'leave' requests count towards the doctor's leave total.
+    """
+    requests = list(OffRequest.objects.filter(
+        doctor=doctor,
+        year=plan.year,
+        month=plan.month,
+        date__gte=plan.start_date,
+        date__lte=plan.end_date,
+    ))
+    blocked_dates = [req.date for req in requests]
+    no_of_leaves = sum(1 for req in requests if req.type == 'leave')
+    return blocked_dates, no_of_leaves
+
+
+def adjust_leaves(doctor, plan, delta):
+    """
+    Propagate a change in leaves taken during `plan` to the doctor's later
+    WorkHistory rows in the same month, and to the doctor's running total if
+    their latest plan is still in that month.
+    """
+    later_histories = WorkHistory.objects.filter(
+        doctor=doctor,
+        roster_id__year=plan.year,
+        roster_id__month=plan.month,
+        roster_id__roster_id__gt=plan.roster_id,
+    )
+    for history in later_histories:
+        history.no_of_leaves = max(0, history.no_of_leaves + delta)
+        history.save()
+
+    latest_history = WorkHistory.objects.filter(doctor=doctor).order_by('-roster_id').first()
+    if latest_history:
+        latest_plan = latest_history.roster_id
+        if latest_plan.month == plan.month and latest_plan.year == plan.year:
+            doctor.no_of_leaves = max(0, doctor.no_of_leaves + delta)
+            doctor.save()
+
+
+def off_team_leaves(doctor, plan):
+    """
+    Extra leaves a doctor is charged for being off the team for a whole period,
+    on top of the leave requests already counted for that period.
+    """
+    _, no_of_leaves = get_period_requests(doctor, plan)
+    return plan.end_date - plan.start_date + 1 - no_of_leaves
+
+
+def leave_request_affects_history(doctor, date, month, year):
+    """
+    Return the generated plan whose leave counts depend on this leave date, or
+    None. Doctors not on the plan's team are already charged the full period.
+    """
+    plan = AlgoPlan.objects.filter(
+        month=month, year=year, start_date__lte=date, end_date__gte=date,
+    ).first()
+    if (
+        plan
+        and Roster.objects.filter(roster_id=plan).exists()
+        and WorkHistory.objects.filter(doctor=doctor, roster_id=plan).exists()
+        and Team.objects.filter(doctor=doctor, roster_id=plan).exists()
+    ):
+        return plan
+    return None
+
+
+class AlgoPlanManagerView(generics.ListAPIView):
+    serializer_class = AlgoPlanSerializer
+
+    def get_queryset(self):
+        current_date = datetime.now().date()
+
+        current_day = current_date.day
+        current_month = current_date.month
+        current_year = current_date.year
+        filtered_plans = AlgoPlan.objects.filter(
+                    Q(
+                        year__gt=current_year,
+                    ) |
+                    Q(
+                        month__gt=current_month,
+                        year=current_year,
+                    ) |
+                    Q(
+                        year = current_year,
+                        month = current_month,
+                        end_date__gte = current_day,
+                    )
+                )
+
+        return filtered_plans
+    
 class AlgoPlanFilterView(generics.ListAPIView):
     serializer_class = AlgoPlanSerializer
 
@@ -158,6 +255,57 @@ class DeleteAllDependentsByRosterAPIView(APIView):
 class DoctorCreateView(generics.CreateAPIView):
     queryset = Doctor.objects.all()
     serializer_class = DoctorSerializer
+
+class DoctorCreateWithWorkHistoryView(generics.CreateAPIView):
+    serializer_class = DoctorSerializer
+
+    def create(self, request, *args, **kwargs):
+        # Step 1: Create the doctor as usual
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        new_doctor = serializer.save()
+
+        # Step 2: Reuse AlgoPlanManagerView logic to get relevant plans
+        current_date = datetime.now().date()
+        current_day = current_date.day
+        current_month = current_date.month
+        current_year = current_date.year
+
+        relevant_plans = AlgoPlan.objects.filter(
+            Q(year__gt=current_year) |
+            Q(month__gt=current_month, year=current_year) |
+            Q(year=current_year, month=current_month, end_date__gte=current_day)
+        )
+
+        created_workhistories = []
+
+        for plan in relevant_plans:
+            roster_exists = Roster.objects.filter(roster_id=plan).exists()
+
+            if roster_exists:
+                workhistory, created = WorkHistory.objects.get_or_create(
+                    doctor=new_doctor,
+                    roster_id=plan,
+                    defaults={
+                        'no_of_consecutive_working_days': new_doctor.no_of_consecutive_working_days,
+                        'no_of_consecutive_night_shifts': new_doctor.no_of_consecutive_night_shifts,
+                        'no_of_consecutive_offs': new_doctor.no_of_consecutive_offs,
+                        'worked_last_shift': new_doctor.worked_last_shift,
+                        'total_no_of_shifts': new_doctor.total_no_of_shifts,
+                        'no_of_night_shifts': new_doctor.no_of_night_shifts,
+                        'no_of_day_shifts': new_doctor.no_of_day_shifts,
+                        'no_of_leaves': new_doctor.no_of_leaves,
+                        'no_of_working_sundays': new_doctor.no_of_working_sundays,
+                        'no_of_working_saturday': new_doctor.no_of_working_saturday,
+                    }
+                )
+                if created:
+                    created_workhistories.append(workhistory.roster_id.roster_id)
+
+        return Response({
+            'doctor': DoctorSerializer(new_doctor).data,
+            'created_workhistories': created_workhistories
+        }, status=status.HTTP_201_CREATED)
 
 # API to get all doctors
 class DoctorListView(generics.ListAPIView):
@@ -339,16 +487,7 @@ class RosterView(APIView):
         doctor_input_details = {}
 
         for doctor in doctors:
-            # Fetch off requests between start_date and end_date
-            off_requests = OffRequest.objects.filter(
-                doctor=doctor,
-                year=scheduling_year,
-                month=scheduling_month,
-                date__gte=start_date,
-                date__lte=end_date,
-            )
-            off_requested_dates = [off.date for off in off_requests]
-            period_no_of_leaves = len(off_requested_dates)
+            off_requested_dates, period_no_of_leaves = get_period_requests(doctor, algo_plan)
 
             dep = dependent_map.get(doctor.doctor_id)
 
@@ -379,7 +518,7 @@ class RosterView(APIView):
                 teams,
                 doctor_input_details
             )
-            for doctor in doctors:
+            for doctor in Doctor.objects.all():
                 WorkHistory.objects.create(
                     doctor=doctor,
                     roster_id=algo_plan,
@@ -418,19 +557,22 @@ class RosterView(APIView):
                 )
             
             # 6. Update each doctor model
-            for doctor_name, updated_data in doctor_result.items():
-                doctor_obj = Doctor.objects.filter(name=doctor_name).first()
-                if doctor_obj:
+            for doctor_obj in Doctor.objects.all():
+                if doctor_obj.name in doctor_result:
+                    updated_data = doctor_result[doctor_obj.name]
                     doctor_obj.total_no_of_shifts = updated_data.get('total_no_of_shifts', doctor_obj.total_no_of_shifts)
                     doctor_obj.no_of_night_shifts = updated_data.get('no_of_night_shifts', doctor_obj.no_of_night_shifts)
                     doctor_obj.no_of_day_shifts = updated_data.get('no_of_day_shifts', doctor_obj.no_of_day_shifts)
                     doctor_obj.no_of_working_sundays = updated_data.get('no_of_working_sundays', doctor_obj.no_of_working_sundays)
                     doctor_obj.no_of_working_saturday = updated_data.get('no_of_working_saturday', doctor_obj.no_of_working_saturday)
-                    doctor_obj.no_of_leaves = updated_data.get('no_of_leaves', doctor_obj.no_of_leaves)
+                    doctor_obj.no_of_leaves = updated_data.get('no_of_leaves', doctor_obj.no_of_leaves) + updated_data.get('period_no_of_leaves', 0)
                     doctor_obj.no_of_consecutive_working_days = updated_data.get('no_of_consecutive_working_days', doctor_obj.no_of_consecutive_working_days)
                     doctor_obj.no_of_consecutive_night_shifts = updated_data.get('no_of_consecutive_night_shifts', doctor_obj.no_of_consecutive_night_shifts)
                     doctor_obj.no_of_consecutive_offs = updated_data.get('no_of_consecutive_offs', doctor_obj.no_of_consecutive_offs)
                     doctor_obj.worked_last_shift = updated_data.get('worked_last_shift', doctor_obj.worked_last_shift)
+                    doctor_obj.save()
+                else:
+                    doctor_obj.no_of_leaves += (end_date - start_date + 1)
                     doctor_obj.save()
             
             return Response({"message": "Roster generation completed successfully!"}, status=status.HTTP_200_OK)
@@ -491,16 +633,7 @@ class RosterGenerationCheckView(APIView):
         doctor_input_details = {}
 
         for doctor in doctors:
-            # Fetch off requests between start_date and end_date
-            off_requests = OffRequest.objects.filter(
-                doctor=doctor.doctor,
-                year=scheduling_year,
-                month=scheduling_month,
-                date__gte=start_date,
-                date__lte=end_date,
-            )
-            off_requested_dates = [off.date for off in off_requests]
-            period_no_of_leaves = len(off_requested_dates)
+            off_requested_dates, period_no_of_leaves = get_period_requests(doctor.doctor, algo_plan)
 
             dep = dependent_map.get(doctor.doctor.doctor_id)
 
@@ -586,7 +719,7 @@ class RosterUpdateView(APIView):
         doctors = WorkHistory.objects.filter(
             roster_id=algo_plan,
             doctor__in=[team.doctor for team in team_objs]
-        ) #fetch from Doctor if not present and also add it WorkHistory
+        ) # Plan : fetch from Doctor if not present and also add it WorkHistory or we can do that when teams are edited
         # Fetch dependents
         dependent_objs = Dependents.objects.filter(roster_id=roster_id)
         dependent_map = {dep.doctor.doctor_id: dep for dep in dependent_objs}
@@ -594,16 +727,7 @@ class RosterUpdateView(APIView):
         doctor_input_details = {}
 
         for doctor in doctors:
-            # Fetch off requests between start_date and end_date
-            off_requests = OffRequest.objects.filter(
-                doctor=doctor.doctor,
-                year=scheduling_year,
-                month=scheduling_month,
-                date__gte=start_date,
-                date__lte=end_date,
-            )
-            off_requested_dates = [off.date for off in off_requests]
-            period_no_of_leaves = len(off_requested_dates)
+            off_requested_dates, period_no_of_leaves = get_period_requests(doctor.doctor, algo_plan)
 
             dep = dependent_map.get(doctor.doctor.doctor_id)
 
@@ -666,13 +790,13 @@ class RosterUpdateView(APIView):
             else:
                 max_id = None  # or handle as needed
             if max_id and roster_id+1<=max_id.roster_id:
-                for doctor_name, updated_data in doctor_result.items():
+                for doctor_name, updated_data in doctor_result.items(): # Plan : doctor_reulst only has docots who are ina team so in case of a doctor bein delted you need to prpagate the leave update so, we will add doctors who arent in a team to the result which jus their existing workhistory
                     doc = Doctor.objects.filter(name=doctor_name).first()
                     algo_plan_1_gt = AlgoPlan.objects.filter(roster_id=roster_id+1).first()
                     doctor_obj = WorkHistory.objects.filter(roster_id=algo_plan_1_gt).filter(doctor=doc).first()
                     if doctor_obj:
                         # update the consecutive values
-                        doctor_obj.no_of_leaves = updated_data.get('no_of_leaves', doctor_obj.no_of_leaves)
+                        # doctor_obj.no_of_leaves = updated_data.get('no_of_leaves', doctor_obj.no_of_leaves) # Plan : why is this here, does this value ever change to need an update, but regardless it's a delta based one not a continuous one
                         doctor_obj.no_of_consecutive_working_days = updated_data.get('no_of_consecutive_working_days', doctor_obj.no_of_consecutive_working_days)
                         doctor_obj.no_of_consecutive_night_shifts = updated_data.get('no_of_consecutive_night_shifts', doctor_obj.no_of_consecutive_night_shifts)
                         doctor_obj.no_of_consecutive_offs = updated_data.get('no_of_consecutive_offs', doctor_obj.no_of_consecutive_offs)
@@ -721,7 +845,7 @@ class RosterUpdateView(APIView):
                                 doc.no_of_working_saturday += delta_no_of_working_saturday
                                 doc.save()
                     else:
-                        # need to write the logic where if it's not the gt WH and no entry in WH+1 then we need to create a row for that doctor, with default values over there 
+                        # Plan : need to write the logic where if it's not the gt WH and no entry in WH+1 then we need to create a row for that doctor, with default values over there 
                         pass       
 
 
@@ -736,7 +860,7 @@ class RosterUpdateView(APIView):
                             doctor_obj.no_of_day_shifts = updated_data.get('no_of_day_shifts', doctor_obj.no_of_day_shifts)
                             doctor_obj.no_of_working_sundays = updated_data.get('no_of_working_sundays', doctor_obj.no_of_working_sundays)
                             doctor_obj.no_of_working_saturday = updated_data.get('no_of_working_saturday', doctor_obj.no_of_working_saturday)
-                            doctor_obj.no_of_leaves = updated_data.get('no_of_leaves', doctor_obj.no_of_leaves)
+                            # doctor_obj.no_of_leaves = updated_data.get('no_of_leaves', doctor_obj.no_of_leaves)  # Plan : why is this here
                         doctor_obj.no_of_consecutive_working_days = updated_data.get('no_of_consecutive_working_days', doctor_obj.no_of_consecutive_working_days)
                         doctor_obj.no_of_consecutive_night_shifts = updated_data.get('no_of_consecutive_night_shifts', doctor_obj.no_of_consecutive_night_shifts)
                         doctor_obj.no_of_consecutive_offs = updated_data.get('no_of_consecutive_offs', doctor_obj.no_of_consecutive_offs)
@@ -825,3 +949,82 @@ def verify_otp(request):
     )
 
     return response
+
+def get_doctor_and_plan(request):
+    doctor_id = request.data.get('doctor_id')
+    roster_id = request.data.get('roster_id')
+    if not doctor_id or not roster_id:
+        raise ValidationError({'error': 'doctor_id and roster_id are required'})
+    return get_object_or_404(Doctor, pk=doctor_id), get_object_or_404(AlgoPlan, pk=roster_id)
+
+
+class AddDoctorLater(APIView):
+    @transaction.atomic
+    def post(self, request):
+        doctor, plan = get_doctor_and_plan(request)
+
+        if not WorkHistory.objects.filter(doctor=doctor, roster_id=plan).exists():
+            return Response({'message': 'No WorkHistory entry for the given roster_id. No changes made.'}, status=status.HTTP_200_OK)
+
+        adjust_leaves(doctor, plan, -off_team_leaves(doctor, plan))
+        return Response({'message': 'Leave adjustments completed successfully.'}, status=status.HTTP_200_OK)
+
+
+class DeleteDoctorFromTeam(APIView):
+    @transaction.atomic
+    def post(self, request):
+        doctor, plan = get_doctor_and_plan(request)
+
+        # Remove the doctor from every shift in the roster
+        for roster in Roster.objects.filter(roster_id=plan):
+            if doctor.doctor_id in roster.day_shift_doctors or doctor.doctor_id in roster.night_shift_doctors:
+                roster.day_shift_doctors = [d for d in roster.day_shift_doctors if d != doctor.doctor_id]
+                roster.night_shift_doctors = [d for d in roster.night_shift_doctors if d != doctor.doctor_id]
+                roster.save()
+
+        if not WorkHistory.objects.filter(doctor=doctor, roster_id=plan).exists():
+            return Response({'message': 'Roster entries updated. No WorkHistory to adjust.'}, status=status.HTTP_200_OK)
+
+        adjust_leaves(doctor, plan, off_team_leaves(doctor, plan))
+        return Response({'message': 'Doctor removed from roster and leaves adjusted.'}, status=status.HTTP_200_OK)
+
+
+class CreateSmartOffRequestView(APIView):
+    @transaction.atomic
+    def post(self, request):
+        serializer = OffRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        off_request = serializer.save()
+
+        if off_request.type == 'leave':
+            plan = leave_request_affects_history(
+                off_request.doctor, off_request.date, off_request.month, off_request.year
+            )
+            if plan:
+                adjust_leaves(off_request.doctor, plan, 1)
+
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class DeleteSmartOffRequestView(APIView):
+    @transaction.atomic
+    def delete(self, request):
+        doctor_id = request.data.get('doctor')
+        date = request.data.get('date')
+        month = request.data.get('month')
+        year = request.data.get('year')
+
+        if not all([doctor_id, date, month, year]):
+            return Response({'error': 'doctor, date, month, and year are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        off_request = get_object_or_404(
+            OffRequest, doctor_id=doctor_id, date=date, month=month, year=year
+        )
+
+        if off_request.type == 'leave':
+            plan = leave_request_affects_history(off_request.doctor, date, month, year)
+            if plan:
+                adjust_leaves(off_request.doctor, plan, -1)
+
+        off_request.delete()
+        return Response({'message': 'Off request deleted.'}, status=status.HTTP_200_OK)

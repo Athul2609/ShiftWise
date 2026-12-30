@@ -76,7 +76,7 @@ const Admin = () => {
   };
 
   const addDoctor = () => {
-    fetch(`${API_BASE_URL}/api/doctors/create/`, {
+    fetch(`${API_BASE_URL}/api/doctor-create-with-history/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(newDoctor),

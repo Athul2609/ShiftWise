@@ -61,7 +61,7 @@ def check_eligible_verbose(
     # Check if doctor requested this day off
     if day in doc_info["off_requested"]:
         if verbose:
-            message += f"{doctor} has requested a leave on {date_info}.\n"
+            message += f"{doctor} has requested a leave/off on {date_info}.\n"
         return False, message
 
     # Weekend checks (unless relaxed)

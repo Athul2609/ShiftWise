@@ -76,6 +76,12 @@ function ManagePeriodTeam({ rosterId, setError, setLoading, setPopUpMessage, set
     setAssignedDoctors(updatedAssigned);
   };
 
+  // Stop on the first failed call so leave counts never drift from the saved teams
+  const request = async (url, options) => {
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error(`Request failed: ${url}`);
+  };
+
   const submitUpdate = async () => {
     setLoading(true);
     try {
@@ -97,7 +103,7 @@ function ManagePeriodTeam({ rosterId, setError, setLoading, setPopUpMessage, set
         const updatedTeam = updatedMap.get(doctorId);
 
         if (!originalTeam && updatedTeam) {
-          await fetch(`${API_BASE_URL}/api/teams/create/`, {
+          await request(`${API_BASE_URL}/api/teams/create/`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify([
@@ -108,12 +114,32 @@ function ManagePeriodTeam({ rosterId, setError, setLoading, setPopUpMessage, set
               },
             ]),
           });
+          await request(`${API_BASE_URL}/api/add-doctor-later/`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              doctor_id: parseInt(doctorId),
+              roster_id: rosterId,
+            }),
+          });
         } else if (originalTeam && !updatedTeam) {
-          await fetch(`${API_BASE_URL}/api/teams/delete/${rosterId}/${doctorId}/`, {
+          await request(`${API_BASE_URL}/api/teams/delete/${rosterId}/${doctorId}/`, {
             method: "DELETE",
           });
+          await request(`${API_BASE_URL}/api/delete-doctor-from-team/`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              doctor_id: parseInt(doctorId),
+              roster_id: rosterId,
+            }),
+          });
         } else if (originalTeam !== updatedTeam) {
-          await fetch(`${API_BASE_URL}/api/teams/update/${rosterId}/${doctorId}/`, {
+          await request(`${API_BASE_URL}/api/teams/update/${rosterId}/${doctorId}/`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

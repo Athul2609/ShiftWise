@@ -49,7 +49,7 @@ const HomePage = () => {
           </div>
         ))
       ) : (
-        <p className="text-white text-lg">Loading roster data...</p>
+        <p className="text-white text-lg">No Roster to show as of now</p>
       )}
       <ViewOffs />
     </div>

@@ -21,13 +21,15 @@ const OffRequestList = () => {
   };
 
   // Delete off request
-  const deleteOffRequest = async (doctorId, date) => {
+  const deleteOffRequest = async ({ doctor, date, month, year }) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/off-requests/${doctorId}/${date}/`, {
+      const response = await fetch(`${API_BASE_URL}/api/off-requests/smart-delete/`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctor, date, month, year }),
       });
       if (response.ok) {
-        setOffRequests(offRequests.filter(request => !(request.doctor === doctorId && request.date === date)));
+        setOffRequests(offRequests.filter(request => !(request.doctor === doctor && request.date === date && request.month === month && request.year === year)));
       } else {
         throw new Error('Failed to delete off request');
       }
@@ -57,14 +59,14 @@ const OffRequestList = () => {
         </thead>
         <tbody className='bg-[#F5EDED] text-[#6482AD]'>
           {offRequests.map((request) => (
-            <tr key={`${request.doctor}-${request.date}`} className="hover:bg-gray-50">
+            <tr key={`${request.doctor}-${request.year}-${request.month}-${request.date}`} className="hover:bg-gray-50">
               <td className="border-b border-gray-300 p-2">{request.doctor_name}</td>
               <td className="border-b border-gray-300 p-2">{request.date}</td>
               <td className="border-b border-gray-300 p-2">{request.type}</td>
               <td className="border-b border-gray-300 p-2">
                 <button 
                   className="text-red-600" 
-                  onClick={() => deleteOffRequest(request.doctor, request.date)}>
+                  onClick={() => deleteOffRequest(request)}>
                   🗑️
                 </button>
               </td>
